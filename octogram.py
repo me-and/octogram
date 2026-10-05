@@ -5,6 +5,8 @@ octogram.py — Octopus Agile price checker & Telegram notifier.
 Fetches upcoming half-hour electricity unit rates for your Agile tariff,
 then sends a Telegram message listing any slots where the price is at or
 below a configured threshold (default: 0p/kWh, i.e. free or negative).
+Also joins any available Saving Sessions, and uses any available Octoplus
+Wheel of Fortune spins, reporting the prizes won.
 
 Usage:
     python3 octogram.py [--dry-run] [--config /path/to/octogram.conf]
@@ -18,6 +20,7 @@ Config is read from (first match wins):
 
 import argparse
 import configparser
+import html
 import json
 import logging
 import os
@@ -372,6 +375,55 @@ def find_joinable_saving_session_events(
 
 
 # ---------------------------------------------------------------------------
+# Octoplus Wheel of Fortune (GraphQL) helpers
+# ---------------------------------------------------------------------------
+
+WHEEL_OF_FORTUNE_FUEL_TYPES = ("ELECTRICITY", "GAS")
+
+
+def fetch_wheel_of_fortune_status(token: str, account_number: str) -> tuple[dict, str]:
+    """
+    Return a mapping of fuel type (as in WHEEL_OF_FORTUNE_FUEL_TYPES) to the
+    number of Wheel of Fortune spins currently available, along with the
+    account's prize type (e.g. "LOYALTY_POINTS" or "ACCOUNT_CREDIT").
+    """
+    spin_fields = "\n".join(
+        f'{fuel.lower()}: wheelOfFortuneSpinsAllowed(fuelType: {fuel}, accountNumber: "{account_number}") {{ spinsAllowed }}'
+        for fuel in WHEEL_OF_FORTUNE_FUEL_TYPES
+    )
+    query = f"""query {{
+      {spin_fields}
+      prizeType: wheelOfFortunePrizeType(accountNumber: "{account_number}")
+    }}"""
+    data = graphql_request(OCTOPUS_GRAPHQL_BACKEND_URL, query, token=token)
+    spins = {
+        fuel: (data.get(fuel.lower()) or {}).get("spinsAllowed") or 0
+        for fuel in WHEEL_OF_FORTUNE_FUEL_TYPES
+    }
+    return spins, data.get("prizeType") or ""
+
+
+def spin_wheel_of_fortune(token: str, account_number: str, fuel_type: str) -> dict:
+    """Spin the Wheel of Fortune once; returns the prize as {"value": int, "display": str}."""
+    query = f"""mutation {{
+      spinWheelOfFortune(input: {{
+        accountNumber: "{account_number}"
+        fuelType: {fuel_type}
+      }}) {{
+        prize {{
+          value
+          display
+        }}
+      }}
+    }}"""
+    data = graphql_request(OCTOPUS_GRAPHQL_BACKEND_URL, query, token=token)
+    prize = (data.get("spinWheelOfFortune") or {}).get("prize")
+    if not prize:
+        raise RuntimeError(f"No prize returned from spinWheelOfFortune: {data}")
+    return prize
+
+
+# ---------------------------------------------------------------------------
 # Telegram helpers
 # ---------------------------------------------------------------------------
 
@@ -432,6 +484,32 @@ def build_saving_session_message(events: list[dict]) -> str:
         )
     lines.append("")
     lines.append(f"Signed up for {len(events)} session(s).")
+    return "\n".join(lines)
+
+
+def build_wheel_of_fortune_message(
+    prizes: list[tuple[str, dict]], prize_type: str
+) -> str:
+    lines = ["🎡 <b>Octopus Wheel of Fortune: Prizes won!</b>", ""]
+    for fuel_type, prize in prizes:
+        display = prize.get("display") or str(prize.get("value"))
+        lines.append(f"• {fuel_type.capitalize()}: {html.escape(display)}")
+    lines.append("")
+    summary = f"{len(prizes)} spin(s)"
+    if prize_type == "LOYALTY_POINTS":
+        total = sum(prize.get("value") or 0 for _, prize in prizes)
+        summary += f" | {total:,} OctoPoints total"
+    lines.append(summary)
+    return "\n".join(lines)
+
+
+def build_wheel_of_fortune_dry_run_message(spins: dict) -> str:
+    lines = ["🎡 <b>Octopus Wheel of Fortune: Spins available</b>", ""]
+    for fuel_type, count in spins.items():
+        if count > 0:
+            lines.append(f"• {fuel_type.capitalize()}: {count} spin(s)")
+    lines.append("")
+    lines.append("(Dry run: no spins were used.)")
     return "\n".join(lines)
 
 
@@ -619,6 +697,80 @@ def check_saving_sessions(
 
 
 # ---------------------------------------------------------------------------
+# Octoplus Wheel of Fortune checking
+# ---------------------------------------------------------------------------
+
+
+def check_wheel_of_fortune(
+    api_key: str,
+    account_number: str,
+    bot_token: str,
+    chat_id: str,
+    dry_run: bool,
+) -> int:
+    """
+    Check for available Wheel of Fortune spins, use all of them, and notify
+    via Telegram of the prizes won. Returns 0 on success (including "no spins
+    available"), 1 if fetching failed or any spin failed.
+    """
+    try:
+        token = obtain_kraken_token(api_key)
+        spins, prize_type = fetch_wheel_of_fortune_status(token, account_number)
+    except Exception as exc:
+        log.error("Failed to fetch Wheel of Fortune spins from Octopus API: %s", exc)
+        return 1
+
+    total_spins = sum(spins.values())
+    log.info(
+        "%d Wheel of Fortune spin(s) available (%s)",
+        total_spins,
+        ", ".join(f"{fuel.lower()}: {count}" for fuel, count in spins.items()),
+    )
+
+    if total_spins == 0:
+        return 0
+
+    if dry_run:
+        print(build_wheel_of_fortune_dry_run_message(spins))
+        return 0
+
+    prizes: list[tuple[str, dict]] = []
+    failed = False
+    for fuel_type, count in spins.items():
+        for _ in range(count):
+            try:
+                prize = spin_wheel_of_fortune(token, account_number, fuel_type)
+            except Exception as exc:
+                log.error(
+                    "Failed to spin %s Wheel of Fortune: %s", fuel_type.lower(), exc
+                )
+                failed = True
+                # Remaining spins for this fuel would most likely fail too.
+                break
+            log.info(
+                "Spun %s Wheel of Fortune: won %s",
+                fuel_type.lower(),
+                prize.get("display") or prize.get("value"),
+            )
+            prizes.append((fuel_type, prize))
+
+    if not prizes:
+        return 1
+
+    message = build_wheel_of_fortune_message(prizes, prize_type)
+    try:
+        send_telegram(bot_token, chat_id, message)
+        log.info("Telegram message sent successfully for Wheel of Fortune prizes.")
+    except Exception as exc:
+        log.error("Failed to send Telegram message: %s", exc)
+        # Make sure the prize details aren't lost entirely.
+        print(message)
+        return 1
+
+    return 1 if failed else 0
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -676,6 +828,9 @@ def main() -> int:
     )
     exit_code |= check_saving_sessions(
         api_key, account_number, bot_token, chat_id, cache, args.dry_run
+    )
+    exit_code |= check_wheel_of_fortune(
+        api_key, account_number, bot_token, chat_id, args.dry_run
     )
 
     if not args.dry_run:

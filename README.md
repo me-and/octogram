@@ -1,6 +1,6 @@
 # Octogram
 
-Checks upcoming [Octopus Agile](https://octopus.energy/agile/) electricity prices and sends you a [Telegram](https://telegram.org/) message whenever there are upcoming half-hour slots where the price is **zero or negative** (i.e. the grid is paying you to use electricity). It also watches for Octopus **Saving Sessions** (the "Power Down"-style challenges, e.g. a reward for using less electricity between 6pm and 7pm), automatically joins any you're eligible for and haven't already joined, and notifies you via Telegram when it does.
+Checks upcoming [Octopus Agile](https://octopus.energy/agile/) electricity prices and sends you a [Telegram](https://telegram.org/) message whenever there are upcoming half-hour slots where the price is **zero or negative** (i.e. the grid is paying you to use electricity). It also watches for Octopus **Saving Sessions** (the "Power Down"-style challenges, e.g. a reward for using less electricity between 6pm and 7pm), automatically joins any you're eligible for and haven't already joined, and notifies you via Telegram when it does. Finally, it uses any available Octoplus **Wheel of Fortune** spins and tells you what you won.
 
 ## How it works
 
@@ -41,6 +41,27 @@ Example notification:
 • Mon 21 Sep 18:00-19:00 — 75 OctoPoints/kWh
 
 Signed up for 1 session(s).
+```
+
+### Wheel of Fortune
+
+1. Queries Octopus's GraphQL API for the number of Octoplus Wheel of Fortune spins currently available on your account (electricity and gas spins are counted separately).
+2. Uses every available spin.
+3. Sends a Telegram message listing the prize from each spin. No cache is needed: the Octopus API's own spin count is authoritative, so used spins are never re-spun.
+
+With `--dry-run`, the available spins are reported but not used.
+
+Example notification:
+
+```
+🎡 Octopus Wheel of Fortune: Prizes won!
+
+• Electricity: 8pts
+• Electricity: 800pts
+• Gas: 8pts
+• Gas: 8pts
+
+4 spin(s) | 824 OctoPoints total
 ```
 
 ### Cache and `--discard-cache`
