@@ -12,6 +12,11 @@ in
 {
   options.services.octogram = {
     enable = lib.mkEnableOption "Octogram Octopus Agile -> Telegram price notifications";
+    package = lib.mkOption {
+      default = octogram;
+      description = "The Octogram package to use";
+      type = lib.types.package;
+    };
     configFile = lib.mkOption {
       description = ''
         Path to the Octogram configuration file.  This will contain both
@@ -42,7 +47,7 @@ in
       description = "Report upcoming cheap Octopus Agile prices";
       wants = [ "network-online.service" ];
       after = [ "network-online.service" ];
-      script = ''${octogram}/bin/octogram --config "$CREDENTIALS_DIRECTORY"/octogram.conf --cache-file "$STATE_DIRECTORY"/last_reported.json'';
+      script = ''${lib.getExe cfg.package} --config "$CREDENTIALS_DIRECTORY"/octogram.conf --cache-file "$STATE_DIRECTORY"/last_reported.json'';
       serviceConfig = {
         Type = "oneshot";
         DynamicUser = true;
