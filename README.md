@@ -160,6 +160,10 @@ python3 octogram.py
 # Dry run — prints the message to stdout, does not send to Telegram
 python3 octogram.py --dry-run
 
+# Only perform specific checks (default: all); flags can be combined
+python3 octogram.py --power-down --agile-prices
+python3 octogram.py --wheel-of-fortune
+
 # Use a specific config file
 python3 octogram.py --config /etc/octogram/octogram.conf
 

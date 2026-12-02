@@ -803,7 +803,24 @@ def main() -> int:
             "skipped based on the Octopus API's own records)"
         ),
     )
+    parser.add_argument(
+        "--power-down",
+        action="store_true",
+        help="Check for power down (Saving Session) events",
+    )
+    parser.add_argument(
+        "--agile-prices",
+        action="store_true",
+        help="Check for free or negative Octopus Agile prices",
+    )
+    parser.add_argument(
+        "--wheel-of-fortune",
+        action="store_true",
+        help="Check for and use Wheel of Fortune spins",
+    )
     args = parser.parse_args()
+    if not (args.power_down or args.agile_prices or args.wheel_of_fortune):
+        args.power_down = args.agile_prices = args.wheel_of_fortune = True
 
     try:
         config_path = find_config(args.config)
@@ -823,15 +840,18 @@ def main() -> int:
     cache = {} if args.discard_cache else load_cache(cache_path)
 
     exit_code = 0
-    exit_code |= check_agile_prices(
-        api_key, account_number, bot_token, chat_id, threshold, cache, args.dry_run
-    )
-    exit_code |= check_saving_sessions(
-        api_key, account_number, bot_token, chat_id, cache, args.dry_run
-    )
-    exit_code |= check_wheel_of_fortune(
-        api_key, account_number, bot_token, chat_id, args.dry_run
-    )
+    if args.agile_prices:
+        exit_code |= check_agile_prices(
+            api_key, account_number, bot_token, chat_id, threshold, cache, args.dry_run
+        )
+    if args.power_down:
+        exit_code |= check_saving_sessions(
+            api_key, account_number, bot_token, chat_id, cache, args.dry_run
+        )
+    if args.wheel_of_fortune:
+        exit_code |= check_wheel_of_fortune(
+            api_key, account_number, bot_token, chat_id, args.dry_run
+        )
 
     if not args.dry_run:
         try:
