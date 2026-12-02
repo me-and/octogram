@@ -14,6 +14,7 @@ runCommand "octogram"
       description = "Notify cheap/free Octopus Agile prices through Telegram";
       maintainers = [ lib.maintainers.me-and ];
       license = lib.licenses.mit;
+      mainProgram = "octogram";
     };
   }
   ''
