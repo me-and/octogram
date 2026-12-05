@@ -170,15 +170,15 @@ in
       systemd.services = {
         octogram-prices = mkService {
           description = "Report upcoming cheap Octopus Agile prices";
-          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"$CREDENTIALS_DIRECTORY\"/octogram.conf --cache-file \"$STATE_DIRECTORY\"/last_reported.json --agile-prices";
+          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"\${CREDENTIALS_DIRECTORY}\"/octogram.conf --cache-file \"\${STATE_DIRECTORY}\"/last_reported.json --agile-prices";
         };
         octogram-power-down = mkService {
           description = "Sign up for upcoming Octopus Power Down sessions";
-          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"$CREDENTIALS_DIRECTORY\"/octogram.conf --cache-file \"$STATE_DIRECTORY\"/last_reported.json --power-down";
+          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"\${CREDENTIALS_DIRECTORY}\"/octogram.conf --cache-file \"\${STATE_DIRECTORY}\"/last_reported.json --power-down";
         };
         octogram-fortune = mkService {
           description = "Spin the Octopus Wheel of Fortune";
-          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"$CREDENTIALS_DIRECTORY\"/octogram.conf --cache-file \"$STATE_DIRECTORY\"/last_reported.json --wheel-of-fortune";
+          execStart = "${escapeSystemdExecArg (lib.getExe cfg.package)} --config \"\${CREDENTIALS_DIRECTORY}\"/octogram.conf --cache-file \"\${STATE_DIRECTORY}\"/last_reported.json --wheel-of-fortune";
         };
       };
       systemd.timers = {
